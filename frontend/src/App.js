@@ -1,6 +1,11 @@
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import Layout from "./components/Layout";
+import Cvln404Game from "./components/Cvln404Game";
+
+// Console pages offered as destinations by the 404 mini-game.
+const CVLN_404_ROUTES = ["/", "/workbench", "/ecosystem", "/registry", "/contracts", "/adapters", "/agents", "/decisions",
+  "/evidence", "/notarizations", "/knowledge", "/brain", "/finance", "/people", "/legal", "/ops", "/feedback"];
 import Login from "./pages/Login";
 import CommandCenter from "./pages/CommandCenter";
 import Workbench from "./pages/Workbench";
@@ -81,6 +86,9 @@ export default function App() {
             <Route path="/feedback" element={<Feedback />} />
             <Route path="/brain" element={<CVLBrain />} />
           </Route>
+          {/* Unknown address: the CVLN 404 mini-game (public/cvln-404.js); before, an unknown address showed nothing */}
+          <Route path="*" element={<Cvln404Game app="meta-cvln" routes={CVLN_404_ROUTES} home="/"
+            health={`${process.env.REACT_APP_BACKEND_URL || ""}/api/`} logo={`${process.env.PUBLIC_URL || ""}/cvln-404-logo.svg`} />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>
