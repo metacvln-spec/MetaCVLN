@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install (without the Emergent-hosted SDK)
+        # emergentintegrations is served by a private index and only imported inside /api/brain/ask.
+        run: |
+          grep -v '^emergentintegrations' backend/requirements.txt > "$RUNNER_TEMP/requirements-ci.txt"
+          pip install -r "$RUNNER_TEMP/requirements-ci.txt"
+      - name: Compile
+        run: python -m compileall -q backend
+      - name: The API starts on a throwaway MongoDB and answers
+        # backend/tests target a remote preview server; until they run in-process, this proves the
+        # API boots and serves /api.
+        working-directory: backend
+        env:
+          MONGO_URL: mongodb://localhost:27017
+          DB_NAME: meta_cvln_ci
+          JWT_SECRET: ci-only-not-a-secret
+          ADMIN_EMAIL: ci-admin@example.com
+          ADMIN_PASSWORD: ci-only-not-a-password
+        run: |
+          nohup python -m uvicorn server:app --host 127.0.0.1 --port 8011 > "$RUNNER_TEMP/api.log" 2>&1 &
+          for i in $(seq 40); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8011/api/ || true)
+            case "$code" in 2*|3*|4*) echo "API up ($code)"; kill %1 2>/dev/null; exit 0;; esac
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/api.log"; exit 1
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: The 404 mini-game component is valid JavaScript
+        run: node --check frontend/public/cvln-404.js
+      - name: Build without Emergent-hosted packages
+        # @emergentbase/* are preview tools for the dev server only; craco.config.js already
+        # treats them as optional. Building a clean copy of the commit without them proves the
+        # site does not need them.
+        run: |
+          rm -rf "$RUNNER_TEMP/fe" && mkdir -p "$RUNNER_TEMP/fe"
+          git archive HEAD frontend | tar -x -C "$RUNNER_TEMP/fe"
+          cd "$RUNNER_TEMP/fe/frontend"
+          node -e "const f='package.json',p=require('./'+f);for(const k of ['dependencies','devDependencies','optionalDependencies'])for(const n of Object.keys(p[k]||{}))if(n.startsWith('@emergentbase/'))delete p[k][n];require('fs').writeFileSync(f,JSON.stringify(p,null,2))"
+          npx yarn@1.22.22 install --network-timeout 300000
+          CI=false npx craco build
+
